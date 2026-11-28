@@ -427,6 +427,40 @@ platform whose `Emu/<sys>/launch.sh` is missing gets no shelf.
   cannot be computed exactly. Games left through slot-mini's menu may show an
   older picture in the Game Switcher.
 
+## Extra buttons
+
+**Read from Onion 4.3.1-1's shipped RetroArch config and RetroArch
+1.15's source; not yet run on a device.**
+
+- **The buttons.** X, Y, L2 and R2 are keys 42, 56, 15 and 14 on
+  `/dev/input/event0` (LEFTSHIFT, LEFTALT, TAB, BACKSPACE), RetroPad X,
+  Y, L2, R2 in Onion's `retroarch.cfg`.
+- **What the cores do with them.** The GB and GBA cores put functions
+  of their own on the RetroPad buttons a Game Boy lacks (turbo A and B,
+  mGBA's own fast forward on R2 among them). So a button slot-mini acts
+  on has to be taken from the core.
+- **Remaps.** `<remaps>/<Core>/<name>.rmp`, where `<remaps>` is
+  `input_remapping_directory` (Onion: `Saves/CurrentProfile/config/remaps`)
+  and `<Core>` the core's library name. RetroArch loads the game's
+  (`<rom name>.rmp`), else the content folder's (`GBA.rmp`), else the
+  core's (`<Core>.rmp`): one file, never merged.
+  `input_player1_btn_<button> = "-1"` unmaps a button; Onion ships
+  remaps in this form.
+- **Overrides.** `<config>/<Core>/<rom name>.cfg` under
+  `rgui_config_directory` (Onion: `Saves/CurrentProfile/config`), read
+  after the core's and the folder's, and merged with them.
+  `fastforward_ratio` is the speed (`0.000000` is unlimited).
+  `remap_save_on_exit` (Onion's RetroArch defaults it on) writes the
+  active remap back when the game closes.
+- **Library names** (the folder names): `mgba` mGBA, `gpsp` gpSP,
+  `gambatte` Gambatte, `vbam` VBA-M, `vba_next` VBA Next, `mednafen_gba`
+  Beetle GBA, `tgbdual` TGB Dual, `sameboy` SameBoy, `gearboy` Gearboy.
+- **Commands.** `FAST_FORWARD` toggles, as the hotkey does;
+  `FAST_FORWARD_HOLD` exists but a command is one frame long.
+  `SAVE_STATE` and `LOAD_STATE` use the current slot.
+- **Hotkeys are not an option.** `input_enable_hotkey_btn` is MENU in
+  Onion's config, and while it is set every hotkey needs it held.
+
 ## Cores
 
 **Checked against Onion 4.3.1-1 (tag `v4.3.1-1`; development branch noted).**

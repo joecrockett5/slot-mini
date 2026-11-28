@@ -49,6 +49,9 @@ pub struct Settings {
     /// PC says something changed and before a launch (MENU -> Settings ->
     /// Sync). On once paired; nothing happens while unpaired.
     pub auto_sync: bool,
+    /// What X, Y, L2 and R2 do in a game, and how fast speed up is (MENU ->
+    /// Settings -> Buttons; `buttons.rs`).
+    pub buttons: crate::buttons::Buttons,
 }
 
 impl Default for Settings {
@@ -64,6 +67,7 @@ impl Default for Settings {
             boot_screen: false,
             recents: true,
             auto_sync: true,
+            buttons: crate::buttons::Buttons::default(),
         }
     }
 }
@@ -100,6 +104,7 @@ impl Settings {
             boot_screen: on(m.get("boot_screen"), d.boot_screen),
             recents: on(m.get("recents"), d.recents),
             auto_sync: on(m.get("auto_sync"), d.auto_sync),
+            buttons: crate::buttons::Buttons::read(&m),
         }
     }
 
@@ -117,6 +122,26 @@ impl Settings {
         // it was.
         if !self.auto_sync || text.contains("auto_sync") {
             text = ini::set(&text, "auto_sync", Some(flag(self.auto_sync)))?;
+        }
+        // Only once they have been changed: until then the file stays as
+        // it was, and a later default can still reach it.
+        use crate::buttons::{Buttons, Extra};
+        let defaults = Buttons::default();
+        for e in Extra::ALL {
+            let key = Buttons::setting(e);
+            let bind = self.buttons.binds.get(e);
+            if bind != defaults.binds.get(e) || crate::buttons::has_key(&text, &key) {
+                text = ini::set(&text, &key, Some(bind.key()))?;
+            }
+        }
+        if self.buttons.speed != defaults.speed
+            || crate::buttons::has_key(&text, Buttons::SPEED_SETTING)
+        {
+            text = ini::set(
+                &text,
+                Buttons::SPEED_SETTING,
+                Some(&self.buttons.speed_value()),
+            )?;
         }
         text = ini::set(
             &text,
@@ -291,6 +316,47 @@ mod tests {
         let s2 = Settings { sounds: true, ..s };
         s2.write(&p).unwrap();
         assert_eq!(Settings::read(&p), s2);
+    }
+
+    #[test]
+    fn buttons_are_stored_once_changed_and_junk_reads_as_the_default() {
+        use crate::buttons::{Bind, Buttons, Extra};
+        let (_d, p) = tmp();
+        let mut s = Settings::read(&p);
+        assert_eq!(s.buttons, Buttons::default());
+        s.write(&p).unwrap();
+        let text = std::fs::read_to_string(p.data().join(SETTINGS_FILE)).unwrap();
+        assert!(
+            !text.contains("button_") && !text.contains("speed_up"),
+            "untouched buttons are not written: {text}"
+        );
+        s.buttons.binds.set(Extra::X, Bind::Game);
+        s.buttons.binds.set(Extra::R2, Bind::SpeedToggle);
+        s.buttons.speed = 0;
+        s.write(&p).unwrap();
+        let text = std::fs::read_to_string(p.data().join(SETTINGS_FILE)).unwrap();
+        assert!(text.contains("button_x = game\n"), "{text}");
+        assert!(text.contains("button_r2 = speed_toggle\n"), "{text}");
+        assert!(text.contains("speed_up = max\n"), "{text}");
+        assert!(!text.contains("button_y"), "{text}");
+        assert_eq!(Settings::read(&p), s);
+        // Back to the default: the key stays, holding the default.
+        s.buttons = Buttons::default();
+        s.write(&p).unwrap();
+        let text = std::fs::read_to_string(p.data().join(SETTINGS_FILE)).unwrap();
+        assert!(text.contains("button_x = save_state\n"), "{text}");
+        assert!(text.contains("speed_up = 2x\n"), "{text}");
+        assert_eq!(Settings::read(&p), s);
+        std::fs::write(
+            p.data().join(SETTINGS_FILE),
+            "button_x = dance\nbutton_l2 = LOAD_STATE\nspeed_up = 5x\nbutton_y = game\n",
+        )
+        .unwrap();
+        let s = Settings::read(&p);
+        assert_eq!(s.buttons.binds.get(Extra::X), Bind::SaveState);
+        assert_eq!(s.buttons.binds.get(Extra::L2), Bind::LoadState);
+        assert_eq!(s.buttons.binds.get(Extra::Y), Bind::Game);
+        assert_eq!(s.buttons.speed, 2);
     }
 
     #[test]

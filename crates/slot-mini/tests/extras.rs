@@ -92,7 +92,7 @@ fn menu_puts_slots_screens_in_onions_overrides() {
     let mut d = rig.app();
     d.tap(Button::Menu);
     d.tap(Button::A);
-    for _ in 0..4 {
+    for _ in 0..5 {
         d.tap(Button::Down);
     }
     d.tap(Button::A);

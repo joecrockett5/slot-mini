@@ -93,6 +93,7 @@ fn menu_hides_the_shelf_and_keeps_the_list() {
     d.tap(Button::A);
     d.tap(Button::Down);
     d.tap(Button::Down);
+    d.tap(Button::Down);
     d.run(650);
     golden("about_recents", &d.frame);
     d.tap(Button::A);
@@ -109,6 +110,7 @@ fn menu_hides_the_shelf_and_keeps_the_list() {
     assert!(!kinds(&d).contains(&ShelfKind::Recents));
     d.tap(Button::Menu);
     d.tap(Button::A);
+    d.tap(Button::Down);
     d.tap(Button::Down);
     d.tap(Button::Down);
     d.tap(Button::A);

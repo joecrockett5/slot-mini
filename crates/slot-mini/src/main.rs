@@ -87,6 +87,7 @@ fn args() -> Args {
         helper: slot_mini::ingame::Helper {
             menu: true,
             push: None,
+            buttons: Default::default(),
         },
     };
     let mut it = std::env::args().skip(1);
@@ -133,6 +134,7 @@ fn args() -> Args {
             "--ingame" => a.ingame = true,
             "--no-menu" => a.helper.menu = false,
             "--push" => a.helper.push = slot_mini::ingame::Helper::parse_push(&v()),
+            "--buttons" => a.helper.buttons = slot_mini::buttons::Binds::parse_spec(&v()),
             "--version" => {
                 println!("slot-mini {}", env!("CARGO_PKG_VERSION"));
                 std::process::exit(0);
@@ -392,6 +394,12 @@ fn main() {
                         menu: app.settings.ingame_menu && device,
                         push: (a.mode == Mode::App && app.settings.auto_sync && app.sync.paired())
                             .then(|| (cart.platform, cart.stem.clone())),
+                        // X, Y, L2 and R2: RetroArch is made ready for
+                        // them here, and the helper acts on them.
+                        buttons: match device || seam {
+                            true => slot_mini::buttons::apply(&paths, &cart, &app.settings.buttons),
+                            false => Default::default(),
+                        },
                     };
                     if (device || seam) && helper.wanted() {
                         slot_mini::ingame::spawn(&paths, &helper);

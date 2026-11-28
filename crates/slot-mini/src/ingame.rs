@@ -24,6 +24,7 @@ use slot_mini_ui::quick::{
 };
 use slot_mini_ui::{hint_face, Millis, UndoFace, FOOTER_Y};
 
+use crate::buttons::{Bind, Binds, Extra};
 use crate::paths::Paths;
 
 /// Holding MENU this long ejects (keymon's in-game long press is 700 ms).
@@ -442,6 +443,42 @@ struct Open {
     chosen: Option<Action>,
 }
 
+/// A screen for a helper that has no menu to draw.
+pub struct NoScreen;
+
+impl Screen for NoScreen {
+    fn pages(&mut self) -> u32 {
+        0
+    }
+    fn displayed(&mut self) -> u32 {
+        0
+    }
+    fn capture(&mut self, _page: u32) -> Canvas {
+        Canvas::new(1, 1)
+    }
+    fn draw_on(&mut self, _page: u32, _frame: &Canvas) {}
+}
+
+impl Screen for Box<dyn Screen> {
+    fn pages(&mut self) -> u32 {
+        (**self).pages()
+    }
+    fn displayed(&mut self) -> u32 {
+        (**self).displayed()
+    }
+    fn capture(&mut self, page: u32) -> Canvas {
+        (**self).capture(page)
+    }
+    fn draw_on(&mut self, page: u32, frame: &Canvas) {
+        (**self).draw_on(page, frame)
+    }
+}
+
+/// RetroArch's fast forward toggle. It acts on the command arriving, once
+/// per frame, so two sent closer together than this could count as one
+/// and leave the game at the wrong speed.
+pub const SPEED_GAP_MS: Millis = 100;
+
 /// The helper's state: MENU gestures, the menu, and what they do to the game.
 pub struct Overlay<G: Game, S: Screen> {
     pub game: G,
@@ -456,6 +493,15 @@ pub struct Overlay<G: Game, S: Screen> {
     /// Onion's overlay Game Switcher has the game; MENU is left alone until
     /// it is done.
     handed_over: bool,
+    /// slot's MENU (tap: menu, hold: eject). Off leaves MENU to Onion.
+    menu: bool,
+    /// What X, Y, L2 and R2 do (`buttons.rs`).
+    binds: Binds,
+    /// Buttons whose hold has sped the game up: letting go slows it again.
+    engaged: [bool; 4],
+    /// Fast forward toggles waiting for [`SPEED_GAP_MS`] to pass.
+    speed_queue: u32,
+    speed_sent: Option<Millis>,
 }
 
 impl<G: Game, S: Screen> Overlay<G, S> {
@@ -470,7 +516,24 @@ impl<G: Game, S: Screen> Overlay<G, S> {
             quitting: false,
             switcher: Box::new(NoSwitcher),
             handed_over: false,
+            menu: true,
+            binds: Binds::default(),
+            engaged: [false; 4],
+            speed_queue: 0,
+            speed_sent: None,
         }
+    }
+
+    /// Act on X, Y, L2 and R2 as the player set them.
+    pub fn with_buttons(mut self, binds: Binds) -> Self {
+        self.binds = binds;
+        self
+    }
+
+    /// Leave MENU to Onion: only the buttons are acted on.
+    pub fn without_menu(mut self) -> Self {
+        self.menu = false;
+        self
     }
 
     /// Use Onion's overlay Game Switcher for the Game Switcher row.
@@ -491,10 +554,10 @@ impl<G: Game, S: Screen> Overlay<G, S> {
         self.open.is_some()
     }
 
-    /// Whether to wake soon. Gestures are decided on release, so nothing
-    /// waits on the clock.
+    /// Whether to wake soon. Gestures are decided on release; only a
+    /// speed change held back for [`SPEED_GAP_MS`] waits on the clock.
     pub fn wants_tick(&self) -> bool {
-        false
+        self.speed_queue > 0
     }
 
     /// See `MenuButton::set_others`.
@@ -509,6 +572,15 @@ impl<G: Game, S: Screen> Overlay<G, S> {
     }
 
     pub fn handle(&mut self, ev: Event, now: Millis) {
+        // A held speed up ends when its button is let go, whatever else
+        // has happened since.
+        if let Event::Release(b) = ev {
+            if let Some(e) = Extra::of(b) {
+                if std::mem::take(&mut self.engaged[e as usize]) {
+                    self.toggle_speed(now);
+                }
+            }
+        }
         if self.quitting || self.handed_over() {
             return;
         }
@@ -543,18 +615,64 @@ impl<G: Game, S: Screen> Overlay<G, S> {
             }
             return;
         }
+        if let Event::Press(b) = ev {
+            // With MENU down the button is one of Onion's or RetroArch's
+            // hotkeys (MENU + R2 saves a state): theirs, not ours.
+            if let (Some(e), false) = (Extra::of(b), self.button.held()) {
+                self.act(e, now);
+            }
+        }
         match self.button.feed(ev, now) {
-            Some(Gesture::Tap) => self.open_menu(),
-            Some(Gesture::Hold) => {
+            Some(Gesture::Tap) if self.menu => self.open_menu(),
+            Some(Gesture::Hold) if self.menu => {
                 // slot: hold MENU to eject.
                 self.quitting = true;
                 self.game.quit();
             }
-            None => {}
+            _ => {}
         }
     }
 
-    pub fn tick(&mut self, _now: Millis) {}
+    /// Send a speed change that was waiting, once it is due.
+    pub fn tick(&mut self, now: Millis) {
+        if self.speed_queue > 0 && self.speed_due(now) {
+            self.speed_queue -= 1;
+            self.speed_sent = Some(now);
+            self.game.send("FAST_FORWARD");
+        }
+    }
+
+    /// What a press of one of the four buttons does.
+    fn act(&mut self, e: Extra, now: Millis) {
+        match self.binds.get(e) {
+            Bind::Game => {}
+            Bind::SaveState => self.game.send("SAVE_STATE"),
+            Bind::LoadState => self.game.send("LOAD_STATE"),
+            Bind::SpeedToggle => self.toggle_speed(now),
+            // RetroArch's own hold cannot be held by a command (a command
+            // lasts one frame), so a hold is a toggle now and another when
+            // the button is let go.
+            Bind::SpeedHold if !self.engaged[e as usize] => {
+                self.engaged[e as usize] = true;
+                self.toggle_speed(now);
+            }
+            Bind::SpeedHold => {}
+        }
+    }
+
+    fn speed_due(&self, now: Millis) -> bool {
+        self.speed_sent
+            .is_none_or(|sent| now.saturating_sub(sent) >= SPEED_GAP_MS)
+    }
+
+    fn toggle_speed(&mut self, now: Millis) {
+        if self.speed_queue == 0 && self.speed_due(now) {
+            self.speed_sent = Some(now);
+            self.game.send("FAST_FORWARD");
+        } else {
+            self.speed_queue += 1;
+        }
+    }
 
     fn open_menu(&mut self) {
         self.game.pause();
@@ -637,6 +755,9 @@ fn flag_path(paths: &Paths) -> PathBuf {
     paths.tmp.join(FLAG)
 }
 
+/// Where the helper beside a game says which process it is.
+const HELPER_PID: &str = "slot-mini-ingame.pid";
+
 /// Where the helper says it is pushing a save after a game.
 const PUSH_PID: &str = "slot-mini-push.pid";
 
@@ -648,11 +769,14 @@ pub struct Helper {
     /// Push this game's save to the paired PC once the game has ended
     /// (app mode: nothing else runs then).
     pub push: Option<(slot_mini_store::Platform, String)>,
+    /// What X, Y, L2 and R2 do in this game (`buttons::apply` has made
+    /// RetroArch ready for them).
+    pub buttons: Binds,
 }
 
 impl Helper {
     pub fn wanted(&self) -> bool {
-        self.menu || self.push.is_some()
+        self.menu || self.push.is_some() || self.buttons.any()
     }
 
     /// `GBA/Golden Sun`, as `--push` carries it.
@@ -684,6 +808,27 @@ pub fn clear_leftovers(paths: &Paths) {
         }
         let _ = std::fs::remove_file(&flag);
     }
+    // A helper that holds no flag (the in-game menu is off, or the game
+    // never started) goes too, and is waited for: it takes the buttons'
+    // changes to RetroArch back as it leaves, and must not do that to the
+    // next game's.
+    let helper = paths.tmp.join(HELPER_PID);
+    if let Some(pid) = read_pid(&helper) {
+        if pid != std::process::id() as i32 && alive(pid) && is_helper(pid) {
+            // SAFETY: signalling a process we started.
+            unsafe { libc::kill(pid, libc::SIGTERM) };
+            for _ in 0..50 {
+                if !alive(pid) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
+        let _ = std::fs::remove_file(&helper);
+    }
+    // Whatever the buttons changed in RetroArch for the last game, if its
+    // helper did not get to take it back (a power cut).
+    crate::buttons::undo(paths);
     // A push still on its way gives way to slot-mini's own sync: it stops
     // at its next safe point, and is waited for a moment so that two
     // syncs do not write the card's records at once.
@@ -727,6 +872,9 @@ pub fn spawn(paths: &Paths, helper: &Helper) {
     if let Some((platform, stem)) = &helper.push {
         cmd.arg("--push")
             .arg(format!("{}/{stem}", platform.dir_name()));
+    }
+    if helper.buttons.any() {
+        cmd.arg("--buttons").arg(helper.buttons.spec());
     }
     cmd.stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -885,6 +1033,8 @@ pub fn run(paths: &Paths, fb: &Path, input: &Path, helper: &Helper) {
     if helper.menu {
         let _ = std::fs::write(&flag, std::process::id().to_string());
     }
+    let own = paths.tmp.join(HELPER_PID);
+    let _ = std::fs::write(&own, std::process::id().to_string());
     let cleanup = |flag: &Path| {
         // A frozen game must never be left behind.
         let pid = FROZEN.swap(0, Ordering::SeqCst);
@@ -894,6 +1044,14 @@ pub fn run(paths: &Paths, fb: &Path, input: &Path, helper: &Helper) {
         }
         if read_pid(flag) == Some(std::process::id() as i32) {
             let _ = std::fs::remove_file(flag);
+        }
+        // The game is over (or never came): RetroArch's files go back to
+        // how they were.
+        if helper.buttons.any() {
+            crate::buttons::undo(paths);
+        }
+        if read_pid(&own) == Some(std::process::id() as i32) {
+            let _ = std::fs::remove_file(&own);
         }
     };
     {
@@ -927,27 +1085,48 @@ pub fn run(paths: &Paths, fb: &Path, input: &Path, helper: &Helper) {
     let Some(pid) = pid else {
         return cleanup(&flag);
     };
-    let menu = match helper.menu {
-        true => slot_mini_gfx::fbdev::Fbdev::open_any(fb)
-            .ok()
-            .zip(slot_mini_gfx::evdev::Evdev::open(input).ok()),
+    // The menu needs the screen and the buttons; X, Y, L2 and R2 only the
+    // buttons.
+    let screen = match helper.menu {
+        true => slot_mini_gfx::fbdev::Fbdev::open_any(fb).ok(),
         false => None,
     };
-    let Some((screen, mut buttons)) = menu else {
-        // No menu to show: only wait for the game to end, for the push.
-        cleanup(&flag);
-        if helper.push.is_some() {
+    let input = match screen.is_some() || helper.buttons.any() {
+        true => slot_mini_gfx::evdev::Evdev::open(input).ok(),
+        false => None,
+    };
+    let Some(mut buttons) = input else {
+        // Nothing to act on: only wait for the game to end, for the push
+        // and to put RetroArch's files back.
+        if read_pid(&flag) == Some(std::process::id() as i32) {
+            let _ = std::fs::remove_file(&flag);
+        }
+        if helper.push.is_some() || helper.buttons.any() {
             let mut game = RetroArch::attach(pid);
             while !STOP.load(Ordering::SeqCst) && game.running() {
                 std::thread::sleep(Duration::from_millis(500));
             }
-            push_after(paths, helper);
         }
+        cleanup(&flag);
+        push_after(paths, helper);
         return;
     };
     let onion = crate::onion::Onion::detect(paths);
-    let mut overlay = Overlay::new(RetroArch::attach(pid), screen, paths.sysdir());
-    if onion.switcher_overlay {
+    let with_menu = screen.is_some();
+    let screen: Box<dyn Screen> = match screen {
+        Some(fb) => Box::new(fb),
+        None => Box::new(NoScreen),
+    };
+    let mut overlay =
+        Overlay::new(RetroArch::attach(pid), screen, paths.sysdir()).with_buttons(helper.buttons);
+    if !with_menu {
+        // MENU stays Onion's.
+        if read_pid(&flag) == Some(std::process::id() as i32) {
+            let _ = std::fs::remove_file(&flag);
+        }
+        overlay = overlay.without_menu();
+    }
+    if onion.switcher_overlay && with_menu {
         overlay = overlay.with_switcher(Box::new(OnionSwitcher::new(paths)));
     }
     let clock = Instant::now();
