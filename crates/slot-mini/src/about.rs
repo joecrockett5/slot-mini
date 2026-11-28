@@ -12,6 +12,7 @@ use slot_mini_ui::sticker::{sticker_face, StickerFields, STICKER_H, STICKER_W};
 use slot_mini_ui::sticker_curl::{strips, Pose};
 use slot_mini_ui::{draw_backdrop, ease, line_ink, title_line_face, FOOTER_Y};
 
+use crate::buttons::Extra;
 use crate::legend::Glyphs;
 use crate::paths::Paths;
 use crate::settings::Settings;
@@ -46,6 +47,12 @@ pub enum Row {
     Unpair,
     /// The shelf on screen as a scrolling shelf or as a grid.
     View,
+    /// Opens the buttons page: what X, Y, L2 and R2 do in a game.
+    Buttons,
+    /// The buttons page: one of the four buttons.
+    Bind(Extra),
+    /// The buttons page: how fast speed up is.
+    Speed,
     /// A row the PC app answers for itself.
     #[cfg(feature = "pc")]
     Host(HostRow),
@@ -54,15 +61,24 @@ pub enum Row {
 /// MENU's first page.
 const MAIN: [Row; 3] = [Row::Settings, Row::Update, Row::ExitToOnion];
 /// The settings page.
-const SETTINGS: [Row; 8] = [
+const SETTINGS: [Row; 9] = [
     Row::Sounds,
     Row::IngameMenu,
+    Row::Buttons,
     Row::Recents,
     Row::BootLauncher,
     Row::BootScreen,
     Row::OnlineLabels,
     Row::View,
     Row::Sync,
+];
+/// The buttons page.
+const BUTTONS: [Row; 5] = [
+    Row::Bind(Extra::X),
+    Row::Bind(Extra::Y),
+    Row::Bind(Extra::L2),
+    Row::Bind(Extra::R2),
+    Row::Speed,
 ];
 /// The sync page before pairing, and after.
 const SYNC_UNPAIRED: [Row; 1] = [Row::Pair];
@@ -357,6 +373,23 @@ impl About {
                         eprintln!("slot-mini: settings: {e}");
                     }
                 }
+                Row::Buttons if b == Button::A => self.open(&BUTTONS),
+                Row::Buttons => {}
+                // A and Right turn to the next choice, Left to the one
+                // before.
+                Row::Bind(e) => {
+                    let bind = settings.buttons.binds.get(e).turn(b != Button::Left);
+                    settings.buttons.binds.set(e, bind);
+                    if let Err(e) = settings.write(paths) {
+                        eprintln!("slot-mini: settings: {e}");
+                    }
+                }
+                Row::Speed => {
+                    settings.buttons.turn_speed(b != Button::Left);
+                    if let Err(e) = settings.write(paths) {
+                        eprintln!("slot-mini: settings: {e}");
+                    }
+                }
                 Row::Recents => {
                     settings.recents = !settings.recents;
                     if let Err(e) = settings.write(paths) {
@@ -614,6 +647,9 @@ impl About {
             Row::OnlineLabels => format!("Online labels: {}", on(settings.label_service)),
             Row::Sounds => format!("Sounds: {}", on(settings.sounds)),
             Row::IngameMenu => format!("In-game menu: {}", on(settings.ingame_menu)),
+            Row::Buttons => "Buttons".into(),
+            Row::Bind(e) => format!("{}: {}", e.name(), settings.buttons.binds.get(e).label()),
+            Row::Speed => format!("Speed: {}", settings.buttons.speed_label()),
             Row::Recents => format!("Recents: {}", on(settings.recents)),
             Row::BootLauncher => format!("Boot launcher: {}", on(self.launcher)),
             Row::BootScreen => format!(
@@ -776,6 +812,12 @@ impl About {
             Some(Row::Sync) if sync.hub.is_none() => {
                 Some("Share games and saves with slot-mini on a PC.")
             }
+            Some(Row::Buttons) => Some("What X, Y, L2 and R2 do in a game."),
+            Some(Row::Bind(e)) => Some(settings.buttons.binds.get(*e).note()),
+            Some(Row::Speed) if settings.buttons.speed == 0 => {
+                Some("Speed up runs as fast as the Miyoo can.")
+            }
+            Some(Row::Speed) => Some("How fast speed up runs the game."),
             _ => None,
         }
         .map(String::from);

@@ -466,6 +466,36 @@ Before any of it, copy `Saves/CurrentProfile/` off the card.
 - [ ] A shelf never switched to the grid looks and moves exactly as in
       0.6.6.
 
+## 21. X, Y, L2 and R2 in a game (0.8.0)
+
+- [ ] MENU -> Settings -> Buttons opens a page with X, Y, L2, R2 and
+      Speed. A and Right turn a row forwards, Left backwards; B goes
+      back. The choices are kept across a restart.
+- [ ] In a GBA game on mGBA with the defaults: hold R2, the game runs
+      at about twice the speed and is back to normal on release, even on
+      a quick tap. L2 turns the same speed on, and off with the next
+      press.
+- [ ] X saves a state (RetroArch's notice shows); play on, press Y, and
+      the game is back at the saved moment.
+- [ ] The buttons no longer do what the core did with them (no turbo A
+      on X in mGBA).
+- [ ] MENU + R2 and MENU + L2 still save and load as before, and do
+      nothing twice. MENU (tap) and MENU (hold) are unchanged. With
+      slot's in-game menu open the four buttons do nothing.
+- [ ] Speed: 4x and Max are plainly faster than 2x.
+- [ ] Set X to Game button: X is the core's again in the next game.
+- [ ] The same in a GB game (Gambatte) and with a GBA game set to gpSP.
+- [ ] After the game ends, `Saves/CurrentProfile/config/<core>/` and
+      `.../config/remaps/<core>/` hold nothing of slot-mini's for that
+      game, and `App/slot-mini/data/buttons-undo.txt` is gone. A remap
+      or override of your own for the game reads as before.
+- [ ] Pull the power during a game, start slot-mini: the same files are
+      clean again.
+- [ ] In-game menu: Off: the four buttons still work, and MENU is
+      Onion's.
+- [ ] A game started from Onion's menu: the four buttons are as Onion
+      has them.
+
 ## What to report
 
 The Onion version, the panel size, which boxes failed, the first-frame time,

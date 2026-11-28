@@ -438,3 +438,227 @@ fn the_helper_process_end_to_end() {
     assert!(done.success());
     assert!(!flag.exists(), "MENU is Onion's again");
 }
+
+// ---- X, Y, L2 and R2 (MENU -> Settings -> Buttons) -------------------------
+
+use slot_mini::buttons::{Bind, Binds, Buttons, Extra};
+use slot_mini::ingame::SPEED_GAP_MS;
+
+fn with_buttons(
+    log: &Log,
+    sysdir: &std::path::Path,
+    binds: Binds,
+) -> Overlay<FakeGame, FakeScreen> {
+    overlay(log, sysdir).with_buttons(binds)
+}
+
+#[test]
+fn by_default_x_saves_y_loads_l2_toggles_speed_and_r2_holds_it() {
+    let log = Log::default();
+    let dir = tempfile::tempdir().unwrap();
+    let mut o = with_buttons(&log, dir.path(), Buttons::default().binds);
+    tap(&mut o, Button::X, 0);
+    assert_eq!(log.take(), vec!["SAVE_STATE"]);
+    tap(&mut o, Button::Y, 1000);
+    assert_eq!(log.take(), vec!["LOAD_STATE"]);
+    // L2: on at the press, nothing at the release, off at the next press.
+    o.handle(Event::Press(Button::L2), 2000);
+    assert_eq!(log.take(), vec!["FAST_FORWARD"]);
+    o.handle(Event::Release(Button::L2), 2500);
+    assert_eq!(log.take(), Vec::<String>::new());
+    tap(&mut o, Button::L2, 3000);
+    assert_eq!(log.take(), vec!["FAST_FORWARD"]);
+    // R2: on at the press, off again when it is let go.
+    o.handle(Event::Press(Button::R2), 4000);
+    assert_eq!(log.take(), vec!["FAST_FORWARD"]);
+    o.handle(Event::Release(Button::R2), 6000);
+    assert_eq!(log.take(), vec!["FAST_FORWARD"]);
+    assert!(!o.is_open() && !o.wants_tick() && !o.wants_grab());
+}
+
+#[test]
+fn a_button_left_to_the_game_and_the_games_own_buttons_do_nothing() {
+    let log = Log::default();
+    let dir = tempfile::tempdir().unwrap();
+    let mut binds = Binds::default();
+    binds.set(Extra::Y, Bind::SaveState);
+    let mut o = with_buttons(&log, dir.path(), binds);
+    for (i, b) in [
+        Button::X,
+        Button::L2,
+        Button::R2,
+        Button::A,
+        Button::B,
+        Button::L1,
+        Button::R1,
+        Button::Start,
+        Button::Select,
+        Button::Up,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        tap(&mut o, b, i as u64 * 500);
+    }
+    assert_eq!(log.take(), Vec::<String>::new());
+    tap(&mut o, Button::Y, 9000);
+    assert_eq!(log.take(), vec!["SAVE_STATE"]);
+    // Without any buttons set the overlay is as it always was.
+    let mut plain = overlay(&log, dir.path());
+    for b in [Button::X, Button::Y, Button::L2, Button::R2] {
+        tap(&mut plain, b, 0);
+    }
+    assert_eq!(log.take(), Vec::<String>::new());
+}
+
+#[test]
+fn with_menu_held_the_buttons_are_onions_hotkeys_not_slots() {
+    let log = Log::default();
+    let dir = tempfile::tempdir().unwrap();
+    let mut o = with_buttons(&log, dir.path(), Buttons::default().binds);
+    // MENU + R2 is RetroArch's save state, MENU + L2 its load state.
+    o.handle(Event::Press(Button::Menu), 0);
+    for (i, b) in [Button::R2, Button::L2, Button::X, Button::Y]
+        .into_iter()
+        .enumerate()
+    {
+        tap(&mut o, b, 100 + i as u64 * 100);
+    }
+    o.handle(Event::Release(Button::Menu), 900);
+    assert_eq!(log.take(), Vec::<String>::new(), "nothing sent, no menu");
+    assert!(!o.is_open() && !o.quitting);
+    // A button already down when MENU goes down keeps what it started: R2
+    // held for speed still slows the game again when let go, and MENU is a
+    // combination, not a tap.
+    o.handle(Event::Press(Button::R2), 2000);
+    assert_eq!(log.take(), vec!["FAST_FORWARD"]);
+    o.handle(Event::Press(Button::Menu), 2200);
+    o.handle(Event::Release(Button::Menu), 2300);
+    assert!(!o.is_open());
+    o.handle(Event::Release(Button::R2), 2400);
+    assert_eq!(log.take(), vec!["FAST_FORWARD"]);
+    // And afterwards the buttons are slot's again.
+    tap(&mut o, Button::X, 3000);
+    assert_eq!(log.take(), vec!["SAVE_STATE"]);
+}
+
+#[test]
+fn speed_changes_are_never_sent_closer_than_retroarch_can_tell_apart() {
+    let log = Log::default();
+    let dir = tempfile::tempdir().unwrap();
+    let mut o = with_buttons(&log, dir.path(), Buttons::default().binds);
+    // A quick tap of R2: on at once, off held back until the gap has passed.
+    o.handle(Event::Press(Button::R2), 1000);
+    o.handle(Event::Release(Button::R2), 1030);
+    assert_eq!(log.take(), vec!["FAST_FORWARD"]);
+    assert!(o.wants_tick());
+    o.tick(1050);
+    assert_eq!(log.take(), Vec::<String>::new());
+    o.tick(1000 + SPEED_GAP_MS);
+    assert_eq!(log.take(), vec!["FAST_FORWARD"]);
+    assert!(!o.wants_tick());
+    o.tick(5000);
+    assert_eq!(log.take(), Vec::<String>::new());
+
+    // Hammering L2 three times: three toggles, one per gap, none lost.
+    for i in 0..3 {
+        tap(&mut o, Button::L2, 6000 + i * 10);
+    }
+    assert_eq!(log.take(), vec!["FAST_FORWARD"]);
+    let mut sent = Vec::new();
+    for now in (6000..7000).step_by(20) {
+        o.tick(now);
+        for c in log.take() {
+            sent.push((c, now));
+        }
+    }
+    assert_eq!(sent.len(), 2, "{sent:?}");
+    assert!(sent[0].1 >= 6000 + SPEED_GAP_MS, "{sent:?}");
+    assert!(sent[1].1 - sent[0].1 >= SPEED_GAP_MS, "{sent:?}");
+    assert!(!o.wants_tick());
+    // States are not held back by a speed change just sent.
+    tap(&mut o, Button::L2, 8000);
+    tap(&mut o, Button::X, 8010);
+    assert_eq!(log.take(), vec!["FAST_FORWARD", "SAVE_STATE"]);
+}
+
+#[test]
+fn two_buttons_held_for_speed_each_undo_their_own() {
+    let log = Log::default();
+    let dir = tempfile::tempdir().unwrap();
+    let mut binds = Binds::default();
+    binds.set(Extra::L2, Bind::SpeedHold);
+    binds.set(Extra::R2, Bind::SpeedHold);
+    let mut o = with_buttons(&log, dir.path(), binds);
+    o.handle(Event::Press(Button::R2), 0);
+    // A second press event for a button already held changes nothing.
+    o.handle(Event::Press(Button::R2), 300);
+    o.handle(Event::Press(Button::L2), 1000);
+    o.handle(Event::Release(Button::R2), 2000);
+    o.handle(Event::Release(Button::L2), 3000);
+    // A release with nothing held changes nothing either.
+    o.handle(Event::Release(Button::L2), 4000);
+    assert_eq!(log.take(), vec!["FAST_FORWARD"; 4]);
+}
+
+#[test]
+fn the_buttons_are_the_menus_while_slots_menu_is_open() {
+    let log = Log::default();
+    let dir = tempfile::tempdir().unwrap();
+    let mut o = with_buttons(&log, dir.path(), Buttons::default().binds);
+    tap(&mut o, Button::Menu, 0);
+    assert!(o.is_open());
+    assert_eq!(log.take(), vec!["pause"]);
+    for (i, b) in [Button::X, Button::Y, Button::L2, Button::R2]
+        .into_iter()
+        .enumerate()
+    {
+        tap(&mut o, b, 200 + i as u64 * 100);
+    }
+    assert!(o.is_open());
+    assert_eq!(log.take(), Vec::<String>::new());
+    tap(&mut o, Button::B, 1000);
+    assert_eq!(log.take(), vec!["resume"]);
+    tap(&mut o, Button::X, 2000);
+    assert_eq!(log.take(), vec!["SAVE_STATE"]);
+}
+
+#[test]
+fn with_the_in_game_menu_off_menu_is_onions_and_the_buttons_still_work() {
+    let log = Log::default();
+    let dir = tempfile::tempdir().unwrap();
+    let mut o = with_buttons(&log, dir.path(), Buttons::default().binds).without_menu();
+    tap(&mut o, Button::Menu, 0);
+    assert!(!o.is_open() && !o.wants_grab());
+    o.handle(Event::Press(Button::Menu), 1000);
+    o.handle(Event::Release(Button::Menu), 3000);
+    assert!(!o.quitting, "holding MENU is Onion's too");
+    assert_eq!(log.take(), Vec::<String>::new());
+    assert_eq!(o.screen.pages[1].px, game_frame().px, "nothing is drawn");
+    tap(&mut o, Button::X, 4000);
+    o.handle(Event::Press(Button::R2), 5000);
+    o.handle(Event::Release(Button::R2), 6000);
+    assert_eq!(
+        log.take(),
+        vec!["SAVE_STATE", "FAST_FORWARD", "FAST_FORWARD"]
+    );
+    // MENU + R2 is still RetroArch's.
+    o.handle(Event::Press(Button::Menu), 7000);
+    tap(&mut o, Button::R2, 7100);
+    o.handle(Event::Release(Button::Menu), 7300);
+    assert_eq!(log.take(), Vec::<String>::new());
+}
+
+#[test]
+fn after_ejecting_nothing_more_is_sent() {
+    let log = Log::default();
+    let dir = tempfile::tempdir().unwrap();
+    let mut o = with_buttons(&log, dir.path(), Buttons::default().binds);
+    o.handle(Event::Press(Button::Menu), 0);
+    o.handle(Event::Release(Button::Menu), 1000);
+    assert!(o.quitting);
+    assert_eq!(log.take(), vec!["quit"]);
+    tap(&mut o, Button::X, 1100);
+    tap(&mut o, Button::R2, 1300);
+    assert_eq!(log.take(), Vec::<String>::new());
+}

@@ -140,7 +140,7 @@ are removed with the folder.
 | X | On the Recents shelf: take the cart off it (the game is not touched) |
 | SELECT | Open the cart studio |
 | START | GBA carts: open the cart and choose its core (mGBA or gpSP) |
-| MENU | slot's About sticker (credits, version, battery); Settings (sounds, in-game menu, the Recents shelf, boot launcher, splash screens, online labels, the shelf or grid view, Sync), Sync now once paired with a PC, Check for updates, Exit to Onion |
+| MENU | slot's About sticker (credits, version, battery); Settings (sounds, in-game menu, the X/Y/L2/R2 buttons, the Recents shelf, boot launcher, splash screens, online labels, the shelf or grid view, Sync), Sync now once paired with a PC, Check for updates, Exit to Onion |
 
 Holding A starts the game the way Onion's own **Reset game** does, for that one run. RetroArch still writes its
 auto state when you quit.
@@ -159,12 +159,31 @@ View** does the same. The D-pad moves in all four directions there, and everythi
 | MENU (tap) | Pause behind slot's in-game menu: Resume, Save State, Load State, Settings (RetroArch's menu), Game Switcher (Onion's), Exit Game |
 | MENU (hold about a second) | Eject: RetroArch writes its auto state and quits to the shelf |
 | MENU + any button | Onion's and RetroArch's hotkeys, unchanged (MENU + R2 save state, MENU + L2 load state, MENU + R fast forward, …) |
+| X | Save state |
+| Y | Load state |
+| L2 | Speed up on, and off again with the next press |
+| R2 | Speed up while held |
 
 The menu opens instantly, because a small helper waits beside each game slot-mini launches. If any other button
 is pressed with MENU, in any order, slot-mini treats it as a hotkey and stays out of the way. On Onion's
 development build, **Game Switcher** opens over the paused game, as Onion's own menu does there. On 4.3.1-1 the
 game closes first. Games started from Onion's menu keep Onion's MENU, and **MENU → In-game menu: Off** hands MENU
 back to Onion everywhere.
+
+**X, Y, L2 and R2** are the four buttons a Game Boy never had, so slot-mini puts them to use in the games it
+launches. **MENU → Settings → Buttons** sets what each one does: Save state, Load state, Speed up (hold), Speed up
+(toggle), or Game button, which leaves the button to the game and its core as before. **Speed** on the same page
+sets how fast speed up runs: 2x (the default), 3x, 4x, 6x, 8x or Max. The table above shows the defaults.
+
+- Y loads the last saved state at once, with no question asked. Set it to Game button if you would sooner not
+  have that under your thumb.
+- While one of these games runs, slot-mini adds a few lines to RetroArch's override and remap files for that game
+  so the core does not also act on the button, and takes them out again when the game ends. Your own overrides
+  and remaps are kept. A remap changed in RetroArch's menu during such a game is only kept if you save it there
+  (Controls → Manage Remap Files).
+- The buttons work with the mGBA, gpSP, Gambatte, VBA-M, VBA Next, Beetle GBA, TGB Dual, SameBoy and Gearboy
+  cores. With another core they are left as they were.
+- Games started from Onion's menu are not touched.
 
 ### Sync with a PC
 

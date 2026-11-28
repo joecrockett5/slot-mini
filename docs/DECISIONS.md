@@ -818,3 +818,58 @@ built.
     failed about one run in twenty on `main`, now runs past the shelf
     title's fade before comparing. No tolerance was loosened and no test
     was skipped.
+
+119. **X, Y, L2 and R2 are acted on by the in-game helper, not by
+    RetroArch hotkeys.** Onion sets `input_enable_hotkey_btn` to MENU, so
+    a button alone cannot be a RetroArch hotkey without taking MENU's
+    combinations away from everyone. The helper already reads the
+    buttons beside the game and already speaks to RetroArch's command
+    port, so it sends `SAVE_STATE`, `LOAD_STATE` and `FAST_FORWARD`.
+    Nothing in Onion's or RetroArch's main config is changed.
+120. **Hold is two toggles.** A network command lasts one frame in
+    RetroArch, so `FAST_FORWARD_HOLD` cannot be held from outside; hold
+    sends `FAST_FORWARD` on the press and again on the release. Two of
+    them are kept at least 100 ms apart (queued, sent from the helper's
+    tick) so a quick tap is never two commands in one frame. The cost:
+    the helper cannot ask RetroArch whether it is running fast, so if
+    the toggle (L2, or MENU + R) is already on, a hold slows the game
+    while held. Releasing always sends the second toggle, even if MENU
+    came down meanwhile, so a hold cannot be left stuck on.
+121. **The core is kept off the mapped buttons with a per-game remap.**
+    mGBA, gpSP and Gambatte use X, Y, L2 and R2 themselves (turbo A and
+    B, their own fast forward). A game remap with
+    `input_player1_btn_<x> = "-1"`, the form Onion's own remaps use,
+    unmaps exactly the buttons slot-mini acts on. RetroArch loads one
+    remap only (game, else content folder, else core), so a remap
+    slot-mini creates starts from the lines of the one it takes the
+    place of; one the player already has for the game is edited in
+    place. The speed is `fastforward_ratio` in a per-game override,
+    which also sets `remap_save_on_exit = "false"` so RetroArch does
+    not write the unmapped buttons into the core remap on the way out.
+122. **Written for one launch, journalled first, undone key by key.**
+    `data/buttons-undo.txt` records each file, whether it and its
+    folders were made, and for each key the value written and the one
+    it replaced, before any file is touched. The undo gives a key its
+    old value only if it still holds slot-mini's, and deletes a file
+    slot-mini made only if nothing else was put in it, so what the
+    player saves from RetroArch's menu meanwhile is kept. The helper
+    undoes when the game ends; slot-mini's start undoes after a power
+    cut, having first stopped a helper that is still about.
+123. **Defaults: X save state, Y load state, L2 speed toggle, R2 speed
+    hold, 2x.** R2, L2 and the speed are the maintainer's. Save and
+    load are what the buttons are most wanted for on a handheld and
+    match MENU + R2 / L2 one layer down. Y loads without asking, which
+    can cost progress on a slip of the thumb; the README says so and
+    "Game button" turns any of them off.
+124. **Only cores whose RetroArch folder is known.** Overrides and
+    remaps are filed under the core's library name, which is not the
+    core's file name. A table covers the GB, GBC and GBA cores Onion
+    ships (mGBA, gpSP, Gambatte, VBA-M, VBA Next, Beetle GBA, TGB Dual,
+    SameBoy, Gearboy). With any other core nothing is written and the
+    helper leaves the buttons alone, so a button never does two things.
+125. **A page of its own in MENU's Settings.** Five rows would crowd the
+    Settings list, so Settings has one "Buttons" row that opens a page
+    drawn by the same menu: A or Right for the next choice, Left for
+    the one before, B back. The in-game menu being off does not turn
+    the buttons off: a helper without the menu runs for them and
+    leaves MENU to Onion.

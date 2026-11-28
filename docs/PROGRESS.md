@@ -620,7 +620,47 @@ Brief 4 (`docs/briefs/04-device-sync.md`); its own progress file is
   out once a frame, not once a cart. Nothing else in it changed and its
   goldens are the same.
 
+## 0.8.0: X, Y, L2 and R2 in a game
+
+Asked for by the maintainer; decisions #119 to #125. Not yet tried on a
+device (DEVICE-TESTING.md section 21).
+
+- MENU -> Settings -> Buttons, a page in slot's menu: one row for each
+  of X, Y, L2 and R2 (Game button, Speed up (hold), Speed up (toggle),
+  Save state, Load state) and Speed (2x, 3x, 4x, 6x, 8x, Max). Defaults:
+  X saves a state, Y loads it, L2 toggles speed up, R2 speeds up while
+  held, 2x. Kept in `data/settings.txt` (`button_x`, `button_y`,
+  `button_l2`, `button_r2`, `speed_up`), written only once changed.
+- `crates/slot-mini/src/buttons.rs`: the settings, and what a launch
+  writes into RetroArch's folders (a game override with
+  `fastforward_ratio` and `remap_save_on_exit = "false"`, a game remap
+  that unmaps the mapped buttons from the core), journalled in
+  `data/buttons-undo.txt` first and undone key by key when the game ends
+  (the helper) or at slot-mini's next start (after a power cut).
+- The in-game helper (`ingame.rs`) acts on the buttons with RetroArch's
+  network commands (`SAVE_STATE`, `LOAD_STATE`, `FAST_FORWARD`), not
+  while MENU is held or slot's menu is open. It now also runs with the
+  in-game menu off when a button is mapped (`--no-menu --buttons ...`),
+  leaving MENU to Onion, and writes its pid to
+  `/tmp/slot-mini-ingame.pid` so a new start can stop a stale one before
+  undoing its files.
+- Tests: `tests/buttons.rs` (14: the files written and undone in every
+  case found, the menu page with goldens, the real helper beside a fake
+  RetroArch hearing the commands and undoing the files, a stale helper
+  stopped), eight more overlay tests in `tests/ingame.rs`, unit tests in
+  `buttons.rs` and `settings.rs`. The `about*` goldens that show the
+  Settings list moved for its new row, and those that show the sticker
+  for the new version; no carousel golden changed.
+- The PC app is untouched (still 0.2.1).
+
 ## Open questions
+
+- Buttons (0.8.0), all for the device test, section 21: are RetroArch's
+  per-game override and remap read from the folders slot-mini writes to
+  (`<core name>/<rom name>.cfg` and `remaps/<core name>/<rom name>.rmp`)
+  on both Onion builds; does a `FAST_FORWARD` command toggle as the
+  hotkey does; and does the 100 ms gap between two of them hold up on a
+  quick tap of R2?
 
 - Sync: how long does the pull before a launch really take on the
   Miyoo's Wi-Fi, and does the helper's push finish before Onion's menu
