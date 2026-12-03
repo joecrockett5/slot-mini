@@ -20,6 +20,20 @@ pub trait Status {
     }
     /// Local wall-clock time as (hour, minute).
     fn clock(&mut self) -> (u32, u32);
+    /// How Onion's Wi-Fi switch stands, where slot-mini can turn it;
+    /// `None` on the PC and wherever there is no switch.
+    fn wifi_switch(&mut self) -> Option<bool> {
+        None
+    }
+    /// Turn Onion's Wi-Fi switch. `Ok(false)`: saved, but it only takes
+    /// effect once slot-mini closes.
+    fn set_wifi(&mut self, _on: bool) -> Result<bool, String> {
+        Err("there is no Wi-Fi switch here".into())
+    }
+    /// Whether a request can go out now: Wi-Fi is up and has its address.
+    fn online(&mut self) -> bool {
+        self.wifi()
+    }
 }
 
 /// Fixed values, for tests and screenshots.
@@ -53,6 +67,7 @@ pub struct OnionStatus {
     axp_result: PathBuf,
     system_json: PathBuf,
     operstate: PathBuf,
+    switch: crate::wifi::Switch,
 }
 
 impl OnionStatus {
@@ -63,6 +78,7 @@ impl OnionStatus {
             axp_result: paths.tmp.join(".axp_result"),
             system_json: paths.sd.join("system.json"),
             operstate: PathBuf::from("/sys/class/net/wlan0/operstate"),
+            switch: crate::wifi::Switch::new(paths),
         }
     }
 
@@ -70,6 +86,33 @@ impl OnionStatus {
     fn with_operstate(mut self, p: PathBuf) -> Self {
         self.operstate = p;
         self
+    }
+}
+
+/// Onion's flag for "this screen shows the battery itself". Without it (and
+/// without a process named MainUI) batmon paints its red low-battery icon
+/// over the screen some sixty times a second while the battery is under
+/// Onion's warning level: over slot-mini's own footer, which already says.
+pub const HAS_BATTERY_DISPLAY: &str = "hasBatteryDisplay";
+
+/// What the flag holds when it is ours (batmon only looks for the file).
+const OURS: &str = "slot-mini";
+
+/// Say that slot-mini's screen shows the battery, or stop saying so. A
+/// flag that is someone else's (an Onion app's) is left as it is. Games
+/// run without it, so batmon's icon still warns there.
+pub fn battery_display(tmp: &std::path::Path, on: bool) {
+    let flag = tmp.join(HAS_BATTERY_DISPLAY);
+    match on {
+        true if !flag.exists() => {
+            let _ = std::fs::write(&flag, OURS);
+        }
+        true => {}
+        false => {
+            if std::fs::read_to_string(&flag).is_ok_and(|s| s == OURS) {
+                let _ = std::fs::remove_file(&flag);
+            }
+        }
     }
 }
 
@@ -121,6 +164,18 @@ impl Status for OnionStatus {
 
     fn charging(&mut self) -> bool {
         std::fs::read_to_string(&self.axp_result).is_ok_and(|j| axp_charging(&j))
+    }
+
+    fn wifi_switch(&mut self) -> Option<bool> {
+        self.switch.get()
+    }
+
+    fn set_wifi(&mut self, on: bool) -> Result<bool, String> {
+        self.switch.set(on)
+    }
+
+    fn online(&mut self) -> bool {
+        self.wifi() && self.switch.routed()
     }
 
     fn cpu(&mut self) -> Option<String> {
@@ -216,6 +271,29 @@ mod tests {
         )
         .unwrap();
         assert!(s.charging());
+        // The switch is Onion's `wifi` key.
+        assert_eq!(s.wifi_switch(), Some(true));
+        assert_eq!(s.set_wifi(false), Ok(false));
+        assert_eq!(s.wifi_switch(), Some(false));
+        assert!(!s.wifi());
+        assert!(!s.online());
+    }
+
+    #[test]
+    fn battery_display_flag_is_only_taken_away_when_ours() {
+        let d = tempfile::tempdir().unwrap();
+        let flag = d.path().join(HAS_BATTERY_DISPLAY);
+        battery_display(d.path(), true);
+        assert!(flag.exists());
+        // A restart finds its own flag and keeps it.
+        battery_display(d.path(), true);
+        battery_display(d.path(), false);
+        assert!(!flag.exists());
+        // An Onion app's flag is empty: not ours to remove.
+        std::fs::write(&flag, "").unwrap();
+        battery_display(d.path(), true);
+        battery_display(d.path(), false);
+        assert!(flag.exists());
     }
 
     #[test]

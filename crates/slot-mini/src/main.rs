@@ -219,6 +219,9 @@ fn main() {
     if a.ingame {
         let fb = std::env::var("SLOT_MINI_FB").unwrap_or_else(|_| "/dev/fb0".into());
         let ev = std::env::var("SLOT_MINI_INPUT").unwrap_or_else(|_| "/dev/input/event0".into());
+        // A slot-mini that was killed could not take its flag back: the
+        // game is to have Onion's low-battery icon.
+        slot_mini::status::battery_display(&paths.tmp, false);
         slot_mini::ingame::run(&paths, fb.as_ref(), ev.as_ref(), &a.helper);
         std::process::exit(0);
     }
@@ -284,6 +287,13 @@ fn main() {
         app.set_notice(n);
     }
     let mut out = backend(&a.backend);
+    // The footer shows the battery: Onion's batmon need not paint its
+    // low-battery icon over it, sixty times a second, while the shelf is
+    // up. Taken back before a game, which has no footer.
+    let own_battery = a.backend == "device" && !a.sim;
+    if own_battery {
+        slot_mini::status::battery_display(&paths.tmp, true);
+    }
     let mut frame = Canvas::new(SCREEN_W, SCREEN_H);
     let mut script = a.input.clone();
     script.sort_by_key(|(t, _)| *t);
@@ -362,6 +372,10 @@ fn main() {
     app.sync.close();
     // Leave the screen on the framebuffer page Onion's programs expect.
     out.close(&frame);
+    // A restart into a new version says so again as it starts.
+    if own_battery {
+        slot_mini::status::battery_display(&paths.tmp, false);
+    }
     // A sound player kept ready must not outlive slot-mini.
     app.close_sound();
     if let Some(p) = &a.shot {

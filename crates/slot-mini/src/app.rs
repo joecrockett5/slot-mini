@@ -40,6 +40,8 @@ const SLOT_NAME_OUT_MS: Millis = 800;
 /// Battery, charging and Wi-Fi are tiny files in memory; every two seconds
 /// keeps the charging bolt prompt.
 const STATUS_POLL_MS: Millis = 2_000;
+/// How often MENU looks for Wi-Fi after its prompt turned it on.
+const WIFI_LOOK_MS: Millis = 500;
 /// Shown when no GBA, GB or GBC games were found.
 const EMPTY_TEXT: &str = "No games in Roms/GBA, GBC or GB";
 /// The grid view: how long a cart takes between its cell and the place the
@@ -199,6 +201,8 @@ pub struct App {
     /// The CPU's governor and clock and slot-mini's CPU use (MENU shows it).
     cpu: Option<String>,
     wifi: bool,
+    /// When MENU last looked for Wi-Fi coming up.
+    wifi_looked: Option<Millis>,
     polled: Option<Millis>,
     now: Millis,
     /// The last frame's draw list, the buffer the next one is built in, and
@@ -338,6 +342,7 @@ impl App {
             charging: false,
             cpu: None,
             wifi: false,
+            wifi_looked: None,
             polled: None,
             now,
             draws: Vec::new(),
@@ -1149,6 +1154,10 @@ impl App {
         if self.paths.is_pc() {
             about.for_host(self.host.clone());
         }
+        // Onion's Wi-Fi switch, where there is one.
+        if !self.paths.is_pc() {
+            about.set_wifi_switch(self.status.wifi_switch());
+        }
         self.about = Some(about);
         self.phase = Phase::About;
     }
@@ -1192,8 +1201,58 @@ impl App {
             }
             crate::about::Outcome::ExitToOnion => self.exit = Some(Exit::ToOnion),
             crate::about::Outcome::ToggleView => self.toggle_view(),
+            crate::about::Outcome::Wifi(on) => self.turn_wifi(on),
             #[cfg(feature = "pc")]
             crate::about::Outcome::Host(row) => self.host_action = Some(row),
+        }
+    }
+
+    /// MENU's Wi-Fi row, or its prompt, turns Onion's switch.
+    fn turn_wifi(&mut self, on: bool) {
+        let turned = self.status.set_wifi(on);
+        let switch = self.status.wifi_switch();
+        self.wifi = self.status.wifi();
+        let Some(a) = self.about.as_mut() else {
+            return;
+        };
+        a.set_wifi_switch(switch);
+        match turned {
+            Err(e) => a.wifi_failed(&format!("Wi-Fi not changed: {e}")),
+            // Nothing here brings the radio up, so there is nothing to
+            // wait for.
+            Ok(false) if a.waiting_for_wifi() => {
+                a.wifi_failed("Saved. Onion turns Wi-Fi on when slot-mini closes.")
+            }
+            Ok(false) => a.note = Some("Saved. Onion applies it when slot-mini closes.".into()),
+            Ok(true) => {}
+        }
+    }
+
+    /// The prompt turned Wi-Fi on: once it has connected, do what was
+    /// chosen.
+    fn wifi_wait(&mut self, now: Millis) {
+        if !self.about.as_ref().is_some_and(|a| a.waiting_for_wifi()) {
+            self.wifi_looked = None;
+            return;
+        }
+        if self
+            .wifi_looked
+            .is_some_and(|t| now.saturating_sub(t) < WIFI_LOOK_MS)
+        {
+            return;
+        }
+        self.wifi_looked = Some(now);
+        let online = self.status.online();
+        let Some(what) = self.about.as_mut().and_then(|a| a.wifi_wait(now, online)) else {
+            return;
+        };
+        self.wifi = true;
+        match what {
+            crate::about::Needs::Sync => self.sync.sync_now(true),
+            crate::about::Needs::Pair => self.sync.search(true),
+            crate::about::Needs::Update => {
+                self.updater.press(&self.paths, &self.settings.update_repo)
+            }
         }
     }
 
@@ -1410,6 +1469,7 @@ impl App {
             }
             self.wifi = self.status.wifi();
         }
+        self.wifi_wait(now);
     }
 
     /// slot's label service, when switched on and online: fetch labels for

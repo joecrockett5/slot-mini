@@ -98,6 +98,15 @@ out once a walk (`crates/slot-mini-ui/src/grid.rs`). Nothing the PC
 shows changed: every PC golden is byte-identical. The Miyoo's pacing
 and lean faces are behind `!paths.is_pc()` and do not apply here.
 
+## 0.2.2: online labels remember what they learned
+
+The label fetch the PC shares with the Miyoo (`art/jobs.rs`) now keeps
+`App/slot-mini/cache/art/labels.memo` under the library: ROM checksums,
+the games the service has no label for, and when its index was last
+checked (docs/PROGRESS.md, 0.9.0). A start with nothing new to learn
+reads no ROM and asks the service nothing. No PC golden changed. The
+Miyoo's new Wi-Fi row is not shown on the PC.
+
 ## Not done, and why
 
 - No sync: brief 3. The seams are the MENU Sync page, the status icon

@@ -873,3 +873,46 @@ built.
     the one before, B back. The in-game menu being off does not turn
     the buttons off: a helper without the menu runs for them and
     leaves MENU to Onion.
+126. **The in-game menu lets Onion sleep** (0.9.0, after the maintainer's
+    battery lasted one to two hours). While slot's menu held the buttons,
+    keymon's sleep timer could not take them and the device stayed lit,
+    game stopped, until the battery was flat. The helper cannot sleep the
+    device itself (keymon owns that), and giving up the grab for good
+    would let keymon act on the buttons under the menu. So it holds
+    Onion's `stay_awake` flag with the grab, and after the menu has been
+    quiet for Onion's own sleep timer lets go of both and leaves the
+    sleep, the wake and the power-off to keymon (PLATFORM.md, Power). The
+    price is one swallowed button press after such a sleep.
+127. **`stay_awake` is marked, and outlives the menu by one press.** The
+    flag is Onion's and other programs set it, so slot-mini writes its
+    name into the one it creates and removes only that. It is kept after
+    the menu closes until keymon has seen a button, because keymon's idle
+    clock did not run while the menu had the buttons.
+128. **Onion's low-battery icon is off on slot-mini's screens** (0.9.0).
+    batmon redraws it about sixty times a second into the framebuffer
+    slot-mini draws to, below 15%, which costs the last of the battery the
+    most. slot-mini shows the level already, so it sets Onion's own
+    `hasBatteryDisplay` flag as Onion's apps do, on the device only, and
+    not in a game.
+129. **Wi-Fi is Onion's switch, turned from MENU** (0.9.0, asked for by
+    the maintainer). The radio stays powered while the screen is off, so
+    it is the largest drain on a device that is put down rather than
+    turned off. slot-mini has no setting of its own for it: the row reads
+    and writes Onion's `wifi` key and runs Onion's own script, so Onion's
+    settings and slot-mini always agree. It sits on MENU's first page, not
+    in Settings, to be two presses away.
+130. **What needs Wi-Fi asks for it.** With the switch off, Sync now,
+    Check for updates and pairing offer to turn it on (A) or not (B),
+    then wait for it to connect and carry on by themselves. Wi-Fi is left
+    on afterwards: turning it off again under an update or a sync that
+    may still be running would be worse than leaving it to the row. The
+    automatic users of Wi-Fi (Auto sync, the label printer, the pull
+    before a launch) never ask; they do nothing while it is off.
+131. **Missing labels are remembered until the index changes** (0.9.0).
+    Reading every unlabelled ROM at each start cost seconds of card and
+    CPU, and with Wi-Fi up a request each, for an answer that had not
+    changed. The memo is keyed to the host and to the index's identity,
+    so a new index from the service retries everything at most a day
+    late; only "not in the index" and "not on the host" are remembered,
+    never a host in trouble. The memo is a cache: deleting
+    `cache/art/labels.memo` only costs one slow start.

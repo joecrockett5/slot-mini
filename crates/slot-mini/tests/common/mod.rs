@@ -68,12 +68,21 @@ impl Rig {
 
     /// The app with sync looking for PCs where `sync` says (a local hub).
     pub fn app_sync(&self, status: FixedStatus, sync: slot_mini::sync::Options) -> Driver {
+        self.app_status(Box::new(status), sync)
+    }
+
+    /// The app over any status source.
+    pub fn app_status(
+        &self,
+        status: Box<dyn slot_mini::status::Status>,
+        sync: slot_mini::sync::Options,
+    ) -> Driver {
         let opts = Options {
             sound: None,
             face_wait: None,
             seed: 7,
         };
-        let app = App::new(self.paths.clone(), Box::new(status), opts, 0).with_sync(sync);
+        let app = App::new(self.paths.clone(), status, opts, 0).with_sync(sync);
         let mut d = Driver {
             app,
             frame: Canvas::new(SCREEN_W, SCREEN_H),
@@ -211,5 +220,51 @@ pub fn golden(name: &str, frame: &Canvas) {
             "{name}: {off} pixels differ (limit {limit}, worst {worst}); actual written to {}",
             out.display()
         );
+    }
+}
+
+/// A Miyoo's Wi-Fi as a test holds it: Onion's switch, whether the radio
+/// has connected, and every turn of the switch slot-mini asked for.
+#[derive(Default)]
+pub struct Net {
+    pub switch: bool,
+    pub connected: bool,
+    pub turns: Vec<bool>,
+    /// What turning the switch answers; `None` is "done, and applied".
+    pub refuse: Option<Result<bool, String>>,
+}
+
+/// A status source with a Wi-Fi switch.
+pub struct SwitchStatus(pub std::sync::Arc<std::sync::Mutex<Net>>);
+
+impl slot_mini::status::Status for SwitchStatus {
+    fn battery(&mut self) -> Option<u8> {
+        Some(76)
+    }
+    fn wifi(&mut self) -> bool {
+        let n = self.0.lock().unwrap();
+        n.switch && n.connected
+    }
+    fn clock(&mut self) -> (u32, u32) {
+        (12, 0)
+    }
+    fn wifi_switch(&mut self) -> Option<bool> {
+        Some(self.0.lock().unwrap().switch)
+    }
+    fn set_wifi(&mut self, on: bool) -> Result<bool, String> {
+        let mut n = self.0.lock().unwrap();
+        n.turns.push(on);
+        match n.refuse.clone() {
+            Some(Err(e)) => Err(e),
+            Some(Ok(applied)) => {
+                n.switch = on;
+                Ok(applied)
+            }
+            None => {
+                n.switch = on;
+                n.connected &= on;
+                Ok(true)
+            }
+        }
     }
 }
