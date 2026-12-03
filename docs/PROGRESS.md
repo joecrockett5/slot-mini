@@ -684,12 +684,31 @@ it has been tried on a device** (DEVICE-TESTING.md section 22).
   carries on, B cancels. `Status` grew `wifi_switch`, `set_wifi` and
   `online`, with defaults, so the PC and the tests' `FixedStatus` have
   no row.
-- Tests: `doze.rs` (13 unit tests of the hold and the flag),
+- **Online labels remember what they learned.** At every start the
+  background fetch read each unlabelled ROM in full for its CRC32 and
+  asked the service again, even for carts it was known to have nothing
+  for. `crates/slot-mini/src/art/memo.rs` (new) keeps
+  `App/slot-mini/cache/art/labels.memo`: each such ROM's checksum by
+  path, size and time, the carts the index had nothing for (tied to the
+  host and to the index's ETag or checksum), and when the index was last
+  checked. While every cart left is a remembered miss and the check is
+  under a day old, a start opens no ROM and makes no request. A 5xx, 408
+  or 429 for an image now ends the fetch as a lost network does, so it is
+  never remembered as a miss. The label printer does not use the memo.
+- Tests: `art::jobs` and `art::memo` (22 unit tests with a counted fake
+  host and ROM reader), one more in `tests/label_service.rs` against the
+  local server, `doze.rs` (13 unit tests of the hold and the flag),
   `wifi.rs` (the key, the route, a stand-in for Onion's script),
   `status.rs`, and `tests/wifi.rs` (7: the row, the prompt from Check for
   updates and Sync now, B, the timeout, a switch that cannot be turned)
   with four new goldens (`about_wifi_*`). The helper's loop itself
   (`ingame::run`) is not under test: `Doze` is, and the loop is thin.
+  The goldens that show the MENU sticker moved for the new version
+  (`about*`, `buttons_page*`, `sync_page*` and the sync progress pages);
+  no carousel, grid or PC golden changed.
+- The PC app is 0.2.2: it runs the same label fetch, so it gets the memo
+  too (under its own library; the memo is not synced). Nothing else in
+  it changed, and it has no Wi-Fi row.
 
 ## Open questions
 

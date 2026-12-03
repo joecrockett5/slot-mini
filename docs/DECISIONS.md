@@ -908,4 +908,11 @@ built.
     may still be running would be worse than leaving it to the row. The
     automatic users of Wi-Fi (Auto sync, the label printer, the pull
     before a launch) never ask; they do nothing while it is off.
-
+131. **Missing labels are remembered until the index changes** (0.9.0).
+    Reading every unlabelled ROM at each start cost seconds of card and
+    CPU, and with Wi-Fi up a request each, for an answer that had not
+    changed. The memo is keyed to the host and to the index's identity,
+    so a new index from the service retries everything at most a day
+    late; only "not in the index" and "not on the host" are remembered,
+    never a host in trouble. The memo is a cache: deleting
+    `cache/art/labels.memo` only costs one slow start.

@@ -13,7 +13,8 @@
 //   (`labels.memo`, see memo.rs, which is slot-mini's own) of ROM checksums,
 //   of the carts the index had nothing for and of when the index was last
 //   checked, so a start with nothing new to learn reads no ROM and asks the
-//   host nothing.
+//   host nothing. A 5xx, 408 or 429 for an image ends the fetch like a lost
+//   network (`status_fail`), so it is never remembered as a missing label.
 // Copyright (C) Brandon Kowalski and slot contributors. GPL-3.0-or-later.
 
 use std::collections::HashSet;
@@ -247,10 +248,21 @@ fn request_fail(e: &ureq::Error) -> UpdateFail {
     }
 }
 
+/// What a refusal from the host means for one image. "Not there" is an
+/// answer, and the label memo may remember it; a host in trouble (5xx) or
+/// asking for patience (408, 429) has not answered, so the fetch stops as
+/// it does when the network goes and nothing is remembered as missing.
+fn status_fail(code: u16) -> UpdateFail {
+    match code {
+        408 | 429 | 500..=599 => UpdateFail::Offline,
+        _ => UpdateFail::Download,
+    }
+}
+
 fn fetch_art(agent: &ureq::Agent, url: &str) -> Result<Vec<u8>, UpdateFail> {
     let response = match agent.get(url).call() {
         Ok(r) => r,
-        Err(ureq::Error::StatusCode(_)) => return Err(UpdateFail::Download),
+        Err(ureq::Error::StatusCode(code)) => return Err(status_fail(code)),
         Err(e) => return Err(request_fail(&e)),
     };
     let mut body = Vec::new();
@@ -848,5 +860,14 @@ mod tests {
         assert_eq!(labelled.result, Ok(0));
         assert_eq!(labelled.index_asked, 0);
         assert_eq!(std::fs::read(&label).unwrap(), written);
+    }
+
+    #[test]
+    fn a_host_in_trouble_is_not_a_missing_label() {
+        assert_eq!(status_fail(404), UpdateFail::Download);
+        assert_eq!(status_fail(403), UpdateFail::Download);
+        for code in [408, 429, 500, 502, 503] {
+            assert!(lost(&status_fail(code)), "{code}");
+        }
     }
 }
