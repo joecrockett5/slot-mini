@@ -1,6 +1,7 @@
 //! MENU: about slot-mini, its settings, updates and the way back to Onion.
-//! The first page holds Settings, Check for updates and Exit to Onion;
-//! Settings opens a second page of switches, and B comes back from it.
+//! The first page holds Settings, Check for updates, the Miyoo's Wi-Fi
+//! switch and Exit to Onion; Settings opens a second page of switches, and
+//! B comes back from it.
 //! Drawn on slot's menu ground: the wallpaper under slot's scrim, slot's
 //! About sticker at the top (peeling in as MENU opens), then rows in slot's
 //! title type, selected row bright and the rest dimmed as in slot's quick
@@ -53,6 +54,8 @@ pub enum Row {
     Bind(Extra),
     /// The buttons page: how fast speed up is.
     Speed,
+    /// MENU's first page on the Miyoo: Onion's Wi-Fi switch.
+    Wifi,
     /// A row the PC app answers for itself.
     #[cfg(feature = "pc")]
     Host(HostRow),
@@ -88,10 +91,37 @@ const ROWS_SHOWN: usize = 7;
 /// How many faces are kept: a sync's progress makes new ones all the time.
 const FACES_KEPT: usize = 48;
 
+/// How long Wi-Fi gets to connect after the prompt turned it on.
+pub const WIFI_WAIT_MS: u64 = 40_000;
+
+/// What was chosen while Wi-Fi was switched off, and is done once it is on.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Needs {
+    /// Sync now.
+    Sync,
+    /// Check for updates, or install the one found.
+    Update,
+    /// Pair with a PC.
+    Pair,
+}
+
+/// The prompt that stands in for the rows when a row needs Wi-Fi and the
+/// switch is off.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Ask {
+    /// "Wi-Fi is off": A turns it on, B leaves it.
+    Offer(Needs),
+    /// Turned on, and waiting for it to connect since then (the time is
+    /// taken at the first look).
+    Waiting(Needs, Option<u64>),
+}
+
 pub enum Outcome {
     Stay,
     Close,
     ExitToOnion,
+    /// Turn Onion's Wi-Fi switch this way.
+    Wifi(bool),
     /// The view row was turned: the shelf on screen changes its view.
     ToggleView,
     /// The PC app's row was chosen (A) or changed (Left, Right).
@@ -121,6 +151,11 @@ pub struct About {
     /// Whether the shelf on screen is drawn as a grid (the view row), and
     /// `None` where there is no shelf to turn.
     pub grid: Option<bool>,
+    /// How Onion's Wi-Fi switch stands, and `None` where slot-mini has no
+    /// switch to turn (the PC).
+    wifi: Option<bool>,
+    /// A row that needs Wi-Fi was chosen with the switch off.
+    ask: Option<Ask>,
     /// The row chosen in the list of PCs found.
     hub_row: usize,
     /// Unpair was pressed once: the next A unpairs.
@@ -199,6 +234,8 @@ impl About {
             boot_screen: crate::bootscreen::installed(paths),
             note: None,
             grid: None,
+            wifi: None,
+            ask: None,
             hub_row: 0,
             unpair_armed: false,
             diag: None,
@@ -245,6 +282,75 @@ impl About {
             .into_iter()
             .filter(|r| *r != Row::View || self.grid.is_some())
             .collect()
+    }
+
+    /// How Onion's Wi-Fi switch stands, for its row on the first page;
+    /// `None` takes the row away.
+    pub fn set_wifi_switch(&mut self, switch: Option<bool>) {
+        self.wifi = switch;
+        #[cfg(feature = "pc")]
+        if self.host.is_some() {
+            return;
+        }
+        let fix = |rows: &mut Vec<Row>| {
+            if rows.first() != Some(&Row::Settings) {
+                return;
+            }
+            match (switch.is_some(), rows.contains(&Row::Wifi)) {
+                (true, false) => {
+                    let exit = rows.iter().position(|r| *r == Row::ExitToOnion);
+                    rows.insert(exit.unwrap_or(rows.len()), Row::Wifi);
+                }
+                (false, true) => rows.retain(|r| *r != Row::Wifi),
+                _ => {}
+            }
+        };
+        fix(&mut self.rows);
+        for (rows, _) in &mut self.stack {
+            fix(rows);
+        }
+    }
+
+    pub fn wifi_switch(&self) -> Option<bool> {
+        self.wifi
+    }
+
+    /// Whether the prompt has turned Wi-Fi on and is waiting for it.
+    pub fn waiting_for_wifi(&self) -> bool {
+        matches!(self.ask, Some(Ask::Waiting(..)))
+    }
+
+    /// Whether the Wi-Fi prompt has the page.
+    pub fn asking_for_wifi(&self) -> bool {
+        self.ask.is_some()
+    }
+
+    /// While waiting for Wi-Fi: `online` once a request can go out. Gives
+    /// what was chosen when it is time to do it, and gives up after
+    /// [`WIFI_WAIT_MS`].
+    pub fn wifi_wait(&mut self, now: u64, online: bool) -> Option<Needs> {
+        let Some(Ask::Waiting(what, since)) = self.ask else {
+            return None;
+        };
+        let since = since.unwrap_or(now);
+        self.ask = Some(Ask::Waiting(what, Some(since)));
+        if online {
+            self.ask = None;
+            if what == Needs::Pair {
+                self.hub_row = 0;
+            }
+            return Some(what);
+        }
+        if now.saturating_sub(since) >= WIFI_WAIT_MS {
+            self.wifi_failed("Wi-Fi did not connect. Onion's settings have its network.");
+        }
+        None
+    }
+
+    /// The switch could not be turned, or Wi-Fi never came up.
+    pub fn wifi_failed(&mut self, why: &str) {
+        self.ask = None;
+        self.note = Some(why.into());
     }
 
     /// Keep the rows that come and go with pairing in step: Sync now on
@@ -332,12 +438,26 @@ impl About {
         if updater.busy() && matches!(b, Button::B | Button::Menu) {
             return Outcome::Stay;
         }
+        if let Some(ask) = self.ask {
+            match (ask, b) {
+                (Ask::Offer(what), Button::A) => {
+                    self.ask = Some(Ask::Waiting(what, None));
+                    return Outcome::Wifi(true);
+                }
+                // Wi-Fi stays as it is: its row turns it off again.
+                (_, Button::B | Button::Menu) => self.ask = None,
+                _ => {}
+            }
+            return Outcome::Stay;
+        }
         let view = sync.view();
         self.pairing_rows(view.hub.is_some());
         if view.stage != SyncStage::Idle {
             self.stage_press(b, view.stage, sync, wifi);
             return Outcome::Stay;
         }
+        // With the switch off, what needs Wi-Fi offers to turn it on.
+        let off = self.wifi == Some(false);
         let n = self.rows.len();
         #[cfg(feature = "pc")]
         if self.paged.is_some() && (b == Button::B || n == 0) {
@@ -445,13 +565,31 @@ impl About {
                         eprintln!("slot-mini: settings: {e}");
                     }
                 }
+                Row::Update if b == Button::A && off && !updater.busy() => {
+                    self.note = None;
+                    self.ask = Some(Ask::Offer(Needs::Update));
+                }
                 Row::Update if b == Button::A => {
                     self.note = None;
                     updater.press(paths, &settings.update_repo);
                 }
                 Row::Update => {}
+                // Not under a download: the update would be lost.
+                Row::Wifi if updater.busy() => {}
+                Row::Wifi => {
+                    self.note = None;
+                    return Outcome::Wifi(self.wifi != Some(true));
+                }
                 Row::ExitToOnion if b == Button::A => return Outcome::ExitToOnion,
                 Row::ExitToOnion => {}
+                Row::SyncNow if b == Button::A && off => {
+                    self.note = None;
+                    self.ask = Some(Ask::Offer(Needs::Sync));
+                }
+                Row::Pair if b == Button::A && off && view.hub.is_none() => {
+                    self.note = None;
+                    self.ask = Some(Ask::Offer(Needs::Pair));
+                }
                 Row::SyncNow if b == Button::A => sync.sync_now(wifi),
                 Row::Sync if b == Button::A => {
                     let rows = match view.hub {
@@ -656,6 +794,7 @@ impl About {
                 "Splash screens: {}",
                 if self.boot_screen { "slot" } else { "Onion" }
             ),
+            Row::Wifi => format!("Wi-Fi: {}", on(self.wifi == Some(true))),
             Row::ExitToOnion => "Exit to Onion".into(),
             Row::SyncNow => "Sync now".into(),
             Row::Sync => "Sync".into(),
@@ -740,8 +879,9 @@ impl About {
             }
             y = About::sheet_rows_top(page);
         }
-        // Pairing and syncs take the rows' place while they run.
-        let staged = stage_lines(sync, self.hub_row);
+        // The Wi-Fi prompt, pairing and syncs take the rows' place while
+        // they run.
+        let staged = ask_lines(self.ask).or_else(|| stage_lines(sync, self.hub_row));
         let rows = match &staged {
             Some(_) => Vec::new(),
             None => self.rows.clone(),
@@ -818,6 +958,10 @@ impl About {
                 Some("Speed up runs as fast as the Miyoo can.")
             }
             Some(Row::Speed) => Some("How fast speed up runs the game."),
+            Some(Row::Wifi) if self.wifi == Some(true) => {
+                Some("Off saves battery. Updates and sync ask to turn it on.")
+            }
+            Some(Row::Wifi) => Some("Saving battery. Updates and sync ask to turn it on."),
             _ => None,
         }
         .map(String::from);
@@ -906,6 +1050,20 @@ fn short_name(name: &str) -> String {
         true => format!("{}...", name.chars().take(MAX - 3).collect::<String>()),
         false => name.to_string(),
     }
+}
+
+/// What the page shows in place of its rows while the Wi-Fi prompt is up.
+fn ask_lines(ask: Option<Ask>) -> Option<Vec<Line>> {
+    Some(match ask? {
+        Ask::Offer(_) => vec![
+            Line::Row("Wi-Fi is off".into(), 1.0),
+            Line::Note("A turns Wi-Fi on and carries on. B cancels.".into()),
+        ],
+        Ask::Waiting(..) => vec![
+            Line::Row("Turning Wi-Fi on...".into(), 1.0),
+            Line::Note("B cancels.".into()),
+        ],
+    })
 }
 
 /// What the page shows in place of its rows, if pairing or a sync has it.

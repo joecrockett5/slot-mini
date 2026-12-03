@@ -16,6 +16,7 @@ pub mod core_picker;
 pub mod core_scene;
 pub mod cores;
 pub mod cpufreq;
+pub mod doze;
 pub mod faces;
 pub mod fixture;
 #[cfg(unix)]
@@ -37,6 +38,7 @@ pub mod sync;
 pub mod theme;
 pub mod update;
 pub mod wallpaper;
+pub mod wifi;
 
 #[cfg(feature = "pc")]
 pub use app::bar;

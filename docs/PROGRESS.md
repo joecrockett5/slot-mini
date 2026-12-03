@@ -653,7 +653,57 @@ device (DEVICE-TESTING.md section 21).
   for the new version; no carousel golden changed.
 - The PC app is untouched (still 0.2.1).
 
+## 0.9.0: battery (sleep under the in-game menu, Wi-Fi switch)
+
+The maintainer's Miyoo was lasting one to two hours. A read of slot-mini
+against Onion 4.3.1-1's keymon and batmon found three things of
+slot-mini's own, and the maintainer asked for a Wi-Fi switch with them.
+Decisions #126 to #130; PLATFORM.md, Power, Battery and Wi-Fi. **None of
+it has been tried on a device** (DEVICE-TESTING.md section 22).
+
+- **The device can sleep with slot's in-game menu open.** The menu held
+  the buttons, so Onion's sleep timer could never take them: a Miyoo put
+  down on the menu stayed lit with the game stopped until it was flat.
+  `crates/slot-mini/src/doze.rs` (new) decides, each time round the
+  helper's loop, whether the buttons are held and whether Onion's
+  `stay_awake` flag is set; `ingame.rs` acts on it. After Onion's own
+  sleep timer of quiet the helper lets go and keymon sleeps and powers
+  off as usual; the first button afterwards brings the menu back.
+  `Evdev::grab` now says whether the grab was got. The helper also polls
+  an open menu four times a second, not fifty, once it has been left
+  alone for two seconds.
+- **Onion's low-battery icon is not drawn over slot-mini.** Below 15%
+  batmon painted it into the framebuffer about sixty times a second.
+  slot-mini sets Onion's `hasBatteryDisplay` flag while it is on screen
+  on the device (`status::battery_display`).
+- **MENU -> Wi-Fi: On / Off**, on the Miyoo, above Exit to Onion.
+  `crates/slot-mini/src/wifi.rs` (new) turns Onion's `wifi` key, tells
+  keymon and runs Onion's `update_networking.sh check` in the
+  background. With it off, Sync now, Check for updates and pairing show
+  "Wi-Fi is off": A turns it on, waits for a route (up to 40 s) and
+  carries on, B cancels. `Status` grew `wifi_switch`, `set_wifi` and
+  `online`, with defaults, so the PC and the tests' `FixedStatus` have
+  no row.
+- Tests: `doze.rs` (13 unit tests of the hold and the flag),
+  `wifi.rs` (the key, the route, a stand-in for Onion's script),
+  `status.rs`, and `tests/wifi.rs` (7: the row, the prompt from Check for
+  updates and Sync now, B, the timeout, a switch that cannot be turned)
+  with four new goldens (`about_wifi_*`). The helper's loop itself
+  (`ingame::run`) is not under test: `Doze` is, and the loop is thin.
+
 ## Open questions
+
+- Battery (0.9.0), all for the device test, section 22: does keymon sleep
+  the device within its sleep timer plus 15 s of the menu being let go,
+  and is the menu drawn again on waking; does `update_networking.sh
+  check` bring Wi-Fi down and up from slot-mini in both app and
+  boot-launcher mode, and how long does joining take; does the red
+  battery icon stay away below 15%? And is the one to two hours measured
+  in play, or with the device put down between sessions? The second
+  points at Wi-Fi with the screen off, which the new switch answers; the
+  first would be the battery itself or the core's clock, neither of which
+  is slot-mini's.
+
 
 - Buttons (0.8.0), all for the device test, section 21: are RetroArch's
   per-game override and remap read from the folders slot-mini writes to

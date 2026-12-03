@@ -702,6 +702,11 @@ impl<G: Game, S: Screen> Overlay<G, S> {
         }
     }
 
+    /// Draw the open menu again: the device may have slept under it.
+    pub fn refresh(&mut self) {
+        self.redraw();
+    }
+
     /// Put the game's own picture back and do what was chosen.
     fn close(&mut self, action: Action) {
         let Some(open) = self.open.take() else {
@@ -800,6 +805,7 @@ fn alive(pid: i32) -> bool {
 /// Called when slot-mini starts: no game is running, so a helper left from
 /// the last one (or its flag) must go, or MENU would stay dead in Onion.
 pub fn clear_leftovers(paths: &Paths) {
+    crate::doze::clear_leftover(&paths.tmp);
     let flag = flag_path(paths);
     if let Some(pid) = read_pid(&flag) {
         if pid != std::process::id() as i32 && alive(pid) && is_helper(pid) {
@@ -1015,6 +1021,10 @@ impl Game for RetroArch {
     }
 }
 
+/// How long after the last button an open menu is still polled quickly.
+#[cfg(target_os = "linux")]
+const MENU_SETTLE_MS: Millis = 2000;
+
 #[cfg(target_os = "linux")]
 static STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -1054,8 +1064,12 @@ pub fn run(paths: &Paths, fb: &Path, input: &Path, helper: &Helper) {
             let _ = std::fs::remove_file(&own);
         }
     };
+    // Onion's `stay_awake`, held while the buttons are ours (doze.rs). It
+    // goes when this function returns, however it returns.
+    let mut awake = crate::doze::Awake::new(&paths.tmp);
     {
         let flag = flag.clone();
+        let sleep_again = awake.remover();
         std::panic::set_hook(Box::new(move |info| {
             let pid = FROZEN.load(Ordering::SeqCst);
             if pid > 0 {
@@ -1063,6 +1077,7 @@ pub fn run(paths: &Paths, fb: &Path, input: &Path, helper: &Helper) {
                 unsafe { libc::kill(pid, libc::SIGCONT) };
             }
             let _ = std::fs::remove_file(&flag);
+            sleep_again();
             eprintln!("slot-mini: in-game menu: {info}");
         }));
     }
@@ -1129,28 +1144,69 @@ pub fn run(paths: &Paths, fb: &Path, input: &Path, helper: &Helper) {
     if onion.switcher_overlay && with_menu {
         overlay = overlay.with_switcher(Box::new(OnionSwitcher::new(paths)));
     }
+    let mut doze = crate::doze::Doze::new(crate::doze::sleep_after(&paths.sd.join("system.json")));
+    // The menu was given up for the device to sleep: drawn again when it
+    // is ours once more.
+    let mut slept = false;
     let clock = Instant::now();
     while !STOP.load(Ordering::SeqCst) && overlay.game.running() {
-        let wait = if overlay.wants_tick() || overlay.is_open() {
+        let now = clock.elapsed().as_millis() as Millis;
+        // A menu nobody is using is looked at four times a second, as the
+        // game is; one in use (or coming back) fifty times.
+        let busy = overlay.is_open() && !doze.let_go() && doze.quiet_for(now) < MENU_SETTLE_MS;
+        let wait = if overlay.wants_tick() || busy {
             20
         } else {
             250
         };
         let events = buttons.wait(wait);
-        if !events.is_empty() {
-            // What is down now, from the kernel (it already includes this
-            // batch); the batch is then applied on top, in order.
-            if let Some(down) = buttons.down_buttons() {
-                overlay.set_other_buttons(down);
+        let power_only = events.iter().all(|e| {
+            matches!(
+                e,
+                Event::Press(Button::Power) | Event::Release(Button::Power)
+            )
+        });
+        let input = match (events.is_empty(), power_only) {
+            (true, _) => crate::doze::Input::None,
+            (false, true) => crate::doze::Input::Power,
+            (false, false) => crate::doze::Input::Buttons,
+        };
+        // While the menu is let go for the device to sleep, the buttons
+        // are Onion's: nothing is acted on here.
+        let listening = doze.listening();
+        if listening {
+            if !events.is_empty() {
+                // What is down now, from the kernel (it already includes
+                // this batch); the batch is then applied on top, in order.
+                if let Some(down) = buttons.down_buttons() {
+                    overlay.set_other_buttons(down);
+                }
+            }
+            for ev in events {
+                overlay.handle(ev, clock.elapsed().as_millis() as Millis);
             }
         }
-        for ev in events {
-            overlay.handle(ev, clock.elapsed().as_millis() as Millis);
+        let now = clock.elapsed().as_millis() as Millis;
+        overlay.tick(now);
+        let any_down = !listening && buttons.any_down().unwrap_or(false);
+        let hold = doze.step(overlay.wants_grab(), input, any_down, now);
+        // Give the buttons back before the flag goes, and set the flag
+        // before taking them: keymon must never start a sleep that waits
+        // on us. A grab that fails (keymon has them: the device is going
+        // to sleep) is tried again next time round.
+        slept |= doze.let_go();
+        if hold.grab {
+            awake.set(hold.awake);
+            if !buttons.grabbed() && buttons.grab(true) && std::mem::take(&mut slept) {
+                overlay.refresh();
+            }
+        } else {
+            buttons.grab(false);
+            awake.set(hold.awake);
         }
-        overlay.tick(clock.elapsed().as_millis() as Millis);
-        buttons.grab(overlay.wants_grab());
     }
     buttons.grab(false);
+    awake.set(false);
     if overlay.is_open() {
         overlay.game.resume();
     }

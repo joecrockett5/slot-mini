@@ -48,6 +48,9 @@ cartridges, each in its own shell with its own label, and you play a game by sli
   Wi-Fi, so you can play on one and carry on from the other.
 - **Shelf or grid.** R2 shows a shelf as a grid of carts.
 - **Over-the-air updates.** MENU → Check for updates installs new releases over Wi-Fi.
+- **A Wi-Fi switch in MENU.** Wi-Fi is the biggest drain on a Miyoo that is put down with its screen off.
+  MENU → Wi-Fi turns Onion's own switch, and Sync now and Check for updates offer to turn it back on when
+  they need it.
 
 ## Installation
 
@@ -68,7 +71,8 @@ Each system with an Onion emulator installed gets a shelf. Games in a subfolder 
 
 ### Updating
 
-With Wi-Fi on, press **MENU** and choose **Check for updates**. When a newer release is available, the row
+Press **MENU** and choose **Check for updates** (with Wi-Fi off, slot-mini offers to turn it on first, and
+leaves it on afterwards; **MENU → Wi-Fi** turns it off again). When a newer release is available, the row
 becomes **Install update x.y.z**. Press A and slot-mini downloads the release, verifies it, swaps it in and
 restarts. Only the app's own files are replaced: settings, favourites, labels and the cache are kept. The
 previous files are saved to `App/slot-mini/update/previous/`, so you can undo an update from a computer.
@@ -140,7 +144,7 @@ are removed with the folder.
 | X | On the Recents shelf: take the cart off it (the game is not touched) |
 | SELECT | Open the cart studio |
 | START | GBA carts: open the cart and choose its core (mGBA or gpSP) |
-| MENU | slot's About sticker (credits, version, battery); Settings (sounds, in-game menu, the X/Y/L2/R2 buttons, the Recents shelf, boot launcher, splash screens, online labels, the shelf or grid view, Sync), Sync now once paired with a PC, Check for updates, Exit to Onion |
+| MENU | slot's About sticker (credits, version, battery); Settings (sounds, in-game menu, the X/Y/L2/R2 buttons, the Recents shelf, boot launcher, splash screens, online labels, the shelf or grid view, Sync), Sync now once paired with a PC, Check for updates, Wi-Fi on or off, Exit to Onion |
 
 Holding A starts the game the way Onion's own **Reset game** does, for that one run. RetroArch still writes its
 auto state when you quit.

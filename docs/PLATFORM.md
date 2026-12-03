@@ -226,6 +226,40 @@ boot-launcher mode.
   file framebuffer: about 1 wake-up a second and no measurable CPU.
 - **Seeing it.** MENU's bottom line, when it has nothing else to show,
   reads e.g. `CPU ondemand 408 MHz, slot-mini 0.2%` (0.4.6).
+- **Onion's sleep timer, and slot's in-game menu (0.9.0).** keymon waits
+  on the buttons 15 s at a time. When a wait ends with no input, the
+  battery is not charging, the sleep timer (`hibernate` in `system.json`,
+  minutes, default 5, 0 for never) is not 0 and `/tmp/stay_awake` does not
+  exist, it compares the time since the last button it saw with the timer
+  and, past it, calls `suspend_exec` with the shutdown timeout: screen
+  off, then power off. `suspend_exec` begins by taking the buttons with
+  `EVIOCGRAB`, retrying until it has them. slot's in-game menu holds that
+  grab for as long as it is open, so before 0.9.0 keymon sat in that loop,
+  the screen lit and the game stopped, until the battery ran out. Since
+  0.9.0 (`doze.rs`) the helper:
+  - sets `stay_awake` (marked `slot-mini` inside, so it only ever removes
+    its own) while it holds the buttons, so keymon does not start a sleep
+    it cannot finish;
+  - once the menu has been left alone for the sleep timer, lets go of the
+    buttons and then of the flag, with the menu still drawn and the game
+    still stopped. keymon's next 15 s check then sleeps the device as it
+    would on Onion's own screens, and powers it off after its timeout
+    (`deepsleep` continues and ends RetroArch itself, which saves);
+  - takes the buttons back on the first press of anything but POWER, once
+    no button is down. That press only brings the menu back; it is not
+    acted on. POWER is left to Onion throughout;
+  - keeps `stay_awake` after the menu closes until the first button
+    (keymon's idle clock starts again there) or one sleep timer, whichever
+    comes first. Otherwise keymon, which saw no button while the menu had
+    them, could sleep the device 15 s into the game. The flag goes at the
+    press itself, so a short POWER still gets its power-off timeout
+    (`turnOffScreen` reads the flag when POWER is pressed);
+  - does none of this when the sleep timer is 0.
+  The runtime removes `/tmp/stay_awake` after every game, and slot-mini's
+  start removes one marked as its own. One case is left: a menu used
+  without a pause for longer than the sleep timer, and the game then quit
+  from it, leaves keymon's clock stale with no flag, and the device may
+  sleep within 15 s of being back on the shelf unless a button is pressed.
 
 ## Battery and charging
 
@@ -249,6 +283,17 @@ says `"charging":3`. On the original Mini batmon writes the same file
 is still plugged in is reported as not charging, so the bolt goes away at
 100%.
 
+**The low-battery warning (0.9.0).** Below its warning level (15% by
+default) batmon draws a red battery in a corner of the framebuffer, again
+and again from a thread that sleeps 16 ms between draws, for as long as
+`/tmp/hasBatteryDisplay` does not exist, MainUI is not running and
+`.noBatteryWarning` is not set (`batmon.c`, `warningDisabled`). Onion's own
+full-screen apps create the flag while they show a battery of their own.
+slot-mini shows the level on its sticker and in the bar, so on the device it
+creates the flag (marked `slot-mini`) while it is on screen and removes it
+when it closes; the in-game helper removes a leftover one, so batmon's
+warning shows over a game as on stock Onion.
+
 ## Wi-Fi
 
 **Confirmed.** The user's Wi-Fi switch is the `wifi` key (0 or 1) in
@@ -257,6 +302,25 @@ is still plugged in is reported as not charging, so the bolt goes away at
 interface is `wlan0` (`Onion:src/tweaks/tweaks.c`, network scripts under
 `.tmp_update/script/network/`). slot-mini shows the Wi-Fi icon when `wifi` is 1
 and `/sys/class/net/wlan0/operstate` reads `up`.
+
+**Turning it from slot-mini (0.9.0, `wifi.rs`).** MENU's Wi-Fi row rewrites
+only the digit after `"wifi":` in `system.json` (written to a temporary
+file and renamed), creates `/tmp/settings_changed`, and runs Onion's
+`.tmp_update/script/network/update_networking.sh check` in the background,
+without the boot shim's `LD_PRELOAD`. The script is the one the runtime
+runs after MainUI when the key has changed: it loads or unloads the
+driver, starts or stops `wpa_supplicant` and `udhcpc`, and with them the
+network services. `settings_changed` makes keymon read the settings again
+at its next button; without it, keymon's own copy would be written back
+over the switch at the next volume or brightness change. If the script is
+not there the key is still turned and the row says Onion will apply it
+when slot-mini closes. slot-mini never stores a network or a password:
+joining one is still done in Onion's settings.
+
+After the prompt has turned Wi-Fi on, slot-mini waits for a default route
+through `wlan0` in `/proc/net/route` (looked for every 500 ms, for up to
+40 s) before it starts the sync or the update check, since `operstate`
+reads `up` before DHCP has given an address.
 
 ## Updates over Wi-Fi
 

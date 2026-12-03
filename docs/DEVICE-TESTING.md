@@ -496,6 +496,53 @@ Before any of it, copy `Saves/CurrentProfile/` off the card.
 - [ ] A game started from Onion's menu: the four buttons are as Onion
       has them.
 
+## 22. Battery: sleep, the low-battery icon and Wi-Fi (0.9.0)
+
+Sleep with slot's in-game menu open. Set Onion's sleep timer to 2 minutes
+for this (Tweaks -> System -> Sleep timer... or `hibernate` in
+`system.json`), and unplug the charger: Onion never sleeps while charging.
+
+- [ ] Open slot's menu in a game and leave it. A little over two minutes
+      later the screen goes off, as it does on Onion's own menu.
+- [ ] Press POWER: the screen comes back with slot's menu still open on
+      the game. Press any button: nothing visible happens. Press again:
+      the menu answers. Continue, and the game carries on where it was.
+- [ ] Do the same and leave it asleep past Onion's power-off time: the
+      device turns off, and the game resumes from its save state at the
+      next start.
+- [ ] Open the menu, close it with B and put the device down without
+      another press: it does not sleep in the first seconds of the game,
+      and does sleep after the sleep timer.
+- [ ] Open the menu, close it, press POWER at once: the screen goes off,
+      and the device powers off after Onion's timeout as usual.
+- [ ] With the sleep timer off, the menu behaves as before 0.9.0.
+- [ ] `ls /tmp/stay_awake` after a game: no such file.
+
+The low-battery icon.
+
+- [ ] Below 15%, on slot-mini's shelf: no red battery from Onion in the
+      corner (slot's bar shows the level). In a game, and in Onion's own
+      menu after Exit to Onion: Onion's warning is as it always was.
+- [ ] MENU's bottom line on the shelf at that level: slot-mini's CPU use
+      is still a fraction of a percent.
+
+Wi-Fi.
+
+- [ ] MENU has a "Wi-Fi: On" row above Exit to Onion. A turns it off: the
+      Wi-Fi icon goes within a few seconds, and Onion's settings show
+      Wi-Fi off afterwards. Change the volume, then check again: still
+      off.
+- [ ] A again: it reads On, and the icon is back once the network is
+      joined.
+- [ ] With it off, choose Check for updates: "Wi-Fi is off". B: back to
+      the rows, still off. A: "Turning Wi-Fi on...", then the check runs
+      by itself. Note how long the wait is.
+- [ ] The same from Sync now, when paired.
+- [ ] Out of range of the network: after 40 s it says Wi-Fi did not
+      connect, and the rows are back.
+- [ ] Turn it off, play a game, come back: still off, and the label
+      printer and Auto sync stay quiet.
+
 ## What to report
 
 The Onion version, the panel size, which boxes failed, the first-frame time,
